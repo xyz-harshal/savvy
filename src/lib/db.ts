@@ -202,7 +202,7 @@ export async function updateReelCategory(id: number, category: string): Promise<
 
 export async function updateReelCategorization(
   id: number,
-  input: { category: string; tags: string[]; summary: string }
+  input: { category: string; tags: string[]; summary: string; thumbnailDataUrl?: string | null }
 ): Promise<ReelRecord | null> {
   await ensureSchema();
   const sql = getSql();
@@ -210,7 +210,8 @@ export async function updateReelCategorization(
     UPDATE reels
     SET category = ${input.category},
         tags = ${input.tags},
-        summary = ${input.summary}
+        summary = ${input.summary},
+        thumbnail_data_url = COALESCE(${input.thumbnailDataUrl ?? null}, thumbnail_data_url)
     WHERE id = ${id}
     RETURNING *
   `;

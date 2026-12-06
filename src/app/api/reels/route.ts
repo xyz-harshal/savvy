@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { insertReel, listCategories, listReels } from "@/lib/db";
 import { categorizeReel } from "@/lib/gemini";
-import { normalizeInstagramPermalink } from "@/lib/media";
+import { fetchBestThumbnailDataUrl, normalizeInstagramPermalink } from "@/lib/media";
 
 export async function GET(req: NextRequest) {
   if (!(await isAuthenticated())) {
@@ -53,11 +53,16 @@ export async function POST(req: NextRequest) {
   const userNote = (body.userNote || "").trim();
 
   try {
-    const existingCategories = (await listCategories()).map((c) => c.category);
+    const [existingCategoriesResult, thumbnailDataUrl] = await Promise.all([
+      listCategories(),
+      fetchBestThumbnailDataUrl(rawUrl, permalink),
+    ]);
+    const existingCategories = existingCategoriesResult.map((c) => c.category);
     const aiResult = await categorizeReel({
       caption,
       userNote,
       reelUrl: permalink || rawUrl,
+      thumbnailDataUrl,
       existingCategories,
     });
 
@@ -69,6 +74,7 @@ export async function POST(req: NextRequest) {
       category: aiResult.category,
       tags: aiResult.tags,
       summary: aiResult.summary,
+      thumbnailDataUrl,
     });
 
     return NextResponse.json({ reel }, { status: 201 });

@@ -8,6 +8,7 @@ import {
   updateReelCategory,
 } from "@/lib/db";
 import { categorizeReel } from "@/lib/gemini";
+import { fetchBestThumbnailDataUrl } from "@/lib/media";
 
 export async function PATCH(
   req: NextRequest,
@@ -37,15 +38,22 @@ export async function PATCH(
     }
 
     const categories = await listCategories();
+    const thumbnailDataUrl =
+      existing.thumbnail_data_url ||
+      (await fetchBestThumbnailDataUrl(existing.reel_url, existing.permalink));
+
     const aiResult = await categorizeReel({
       caption: existing.caption,
       userNote: existing.user_note,
       reelUrl: existing.permalink || existing.reel_url,
-      thumbnailDataUrl: existing.thumbnail_data_url,
+      thumbnailDataUrl,
       existingCategories: categories.map((c) => c.category),
     });
 
-    const updated = await updateReelCategorization(numericId, aiResult);
+    const updated = await updateReelCategorization(numericId, {
+      ...aiResult,
+      thumbnailDataUrl,
+    });
     return NextResponse.json({ reel: updated });
   }
 

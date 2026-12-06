@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, type FormEvent } from "react";
+import { useState, useEffect, useRef, type FormEvent } from "react";
 import {
   ExternalLink,
   Film,
@@ -24,6 +24,88 @@ interface ReelsDashboardProps {
   initialCategories: CategoryCount[];
   dbConfigured: boolean;
   hasPin: boolean;
+}
+
+function ReelCardMedia({ reel }: { reel: ReelRecord }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [isVisible, setIsVisible] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+
+  const embedUrl = getInstagramEmbedUrl(reel.reel_url);
+
+  useEffect(() => {
+    if (reel.thumbnail_data_url || !embedUrl || isVisible) return;
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setIsVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setIsVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "200px" }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [reel.thumbnail_data_url, embedUrl, isVisible]);
+
+  if (reel.thumbnail_data_url) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={reel.thumbnail_data_url}
+        alt={reel.summary || "Reel thumbnail"}
+        className="h-full w-full object-cover group-hover:scale-105 transition duration-300"
+      />
+    );
+  }
+
+  if (embedUrl) {
+    return (
+      <div ref={containerRef} className="relative h-full w-full overflow-hidden">
+        {isVisible ? (
+          <iframe
+            src={embedUrl}
+            title={reel.summary || "Instagram Reel preview"}
+            loading="lazy"
+            tabIndex={-1}
+            className="pointer-events-none w-full h-[380px] -mt-12 border-0 bg-zinc-900"
+          />
+        ) : (
+          <div className="h-full w-full flex flex-col items-center justify-center gap-2 text-zinc-500">
+            <Film className="h-8 w-8 text-fuchsia-400/70" />
+            <span className="text-xs">Loading preview...</span>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (reel.reel_url && !videoFailed && reel.reel_url !== "https://www.instagram.com/") {
+    return (
+      <video
+        src={`${reel.reel_url}#t=0.1`}
+        preload="metadata"
+        muted
+        playsInline
+        onError={() => setVideoFailed(true)}
+        className="h-full w-full object-cover group-hover:scale-105 transition duration-300"
+      />
+    );
+  }
+
+  return (
+    <div className="h-full w-full flex flex-col items-center justify-center gap-2 text-zinc-500">
+      <Film className="h-8 w-8 text-fuchsia-400/70" />
+      <span className="text-xs">Click to preview Reel</span>
+    </div>
+  );
 }
 
 export function ReelsDashboard({
@@ -289,20 +371,8 @@ export function ReelsDashboard({
               >
                 {/* Thumbnail / Visual Header */}
                 <div className="relative aspect-[16/10] bg-gradient-to-br from-zinc-900 via-zinc-800 to-zinc-900 overflow-hidden">
-                  {reel.thumbnail_data_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={reel.thumbnail_data_url}
-                      alt={reel.summary || "Reel thumbnail"}
-                      className="h-full w-full object-cover group-hover:scale-105 transition duration-300"
-                    />
-                  ) : (
-                    <div className="h-full w-full flex flex-col items-center justify-center gap-2 text-zinc-500">
-                      <Film className="h-8 w-8 text-fuchsia-400/70" />
-                      <span className="text-xs">Click to preview Reel</span>
-                    </div>
-                  )}
-                  <span className="absolute top-2.5 left-2.5 rounded-full bg-zinc-950/80 backdrop-blur px-2.5 py-1 text-[11px] font-medium text-fuchsia-300 border border-zinc-700/60">
+                  <ReelCardMedia reel={reel} />
+                  <span className="absolute top-2.5 left-2.5 z-10 rounded-full bg-zinc-950/80 backdrop-blur px-2.5 py-1 text-[11px] font-medium text-fuchsia-300 border border-zinc-700/60">
                     {reel.category}
                   </span>
                 </div>
@@ -370,7 +440,7 @@ export function ReelsDashboard({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 p-5">
-              {/* Left: Lazy-loaded Instagram Embed or Fallback */}
+              {/* Left: Lazy-loaded Instagram Embed, Cached Image, or Video Fallback */}
               <div className="rounded-xl overflow-hidden border border-zinc-800 bg-zinc-900 min-h-[420px] flex items-center justify-center">
                 {getInstagramEmbedUrl(selectedReel.reel_url) ? (
                   <iframe
@@ -386,6 +456,13 @@ export function ReelsDashboard({
                     src={selectedReel.thumbnail_data_url}
                     alt="Reel preview"
                     className="w-full h-full object-contain"
+                  />
+                ) : selectedReel.reel_url && selectedReel.reel_url !== "https://www.instagram.com/" ? (
+                  <video
+                    src={selectedReel.reel_url}
+                    controls
+                    playsInline
+                    className="w-full max-h-[480px] object-contain"
                   />
                 ) : (
                   <div className="p-6 text-center space-y-2 text-zinc-400">

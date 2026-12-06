@@ -14,7 +14,7 @@ export async function fetchThumbnailDataUrl(url: string | undefined | null): Pro
     const res = await fetch(url, {
       signal: controller.signal,
       headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; VestronBot/1.0)",
+        "User-Agent": "Mozilla/5.0 (compatible; SavvyBot/1.0)",
       },
     });
     clearTimeout(timer);
@@ -42,6 +42,52 @@ export async function fetchThumbnailDataUrl(url: string | undefined | null): Pro
   } catch {
     return null;
   }
+}
+
+/**
+ * Best-effort extraction of an og:image thumbnail from a public Instagram permalink.
+ */
+async function fetchOgImageThumbnail(permalink: string): Promise<string | null> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+
+    const res = await fetch(permalink, {
+      signal: controller.signal,
+      headers: {
+        "User-Agent": "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+        Accept: "text/html",
+      },
+    });
+    clearTimeout(timer);
+
+    if (!res.ok) return null;
+    const html = await res.text();
+    const match =
+      html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) ||
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+    if (!match?.[1]) return null;
+
+    const imageUrl = match[1].replace(/&amp;/g, "&");
+    return await fetchThumbnailDataUrl(imageUrl);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Tries downloading the direct attachment image first, then falls back to og:image on the permalink.
+ */
+export async function fetchBestThumbnailDataUrl(
+  mediaUrl: string | undefined | null,
+  permalink?: string | null
+): Promise<string | null> {
+  const direct = await fetchThumbnailDataUrl(mediaUrl);
+  if (direct) return direct;
+  if (permalink) {
+    return await fetchOgImageThumbnail(permalink);
+  }
+  return null;
 }
 
 /**

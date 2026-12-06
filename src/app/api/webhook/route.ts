@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
 import { insertReel, listCategories } from "@/lib/db";
 import { categorizeReel } from "@/lib/gemini";
-import { fetchThumbnailDataUrl, normalizeInstagramPermalink } from "@/lib/media";
+import { fetchBestThumbnailDataUrl, normalizeInstagramPermalink } from "@/lib/media";
 
 interface MetaAttachment {
   type?: string;
@@ -108,7 +108,10 @@ async function processWebhookPayload(body: MetaWebhookBody): Promise<void> {
         normalizeInstagramPermalink(reelUrl) ||
         (textUrl ? normalizeInstagramPermalink(textUrl) : null);
 
-      const thumbnailDataUrl = await fetchThumbnailDataUrl(mediaAttachment?.payload?.url);
+      const thumbnailDataUrl = await fetchBestThumbnailDataUrl(
+        mediaAttachment?.payload?.url,
+        permalink
+      );
       const existingCategories = (await listCategories()).map((c) => c.category);
 
       const aiResult = await categorizeReel({
