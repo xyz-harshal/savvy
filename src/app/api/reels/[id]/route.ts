@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isAuthenticated } from "@/lib/auth";
+import { requireActiveUser } from "@/lib/auth";
 import {
   deleteReel,
   getReelById,
@@ -14,7 +14,8 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  if (!(await isAuthenticated())) {
+  const user = await requireActiveUser();
+  if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -32,12 +33,12 @@ export async function PATCH(
   }
 
   if (body.recategorize) {
-    const existing = await getReelById(numericId);
+    const existing = await getReelById(numericId, user.id);
     if (!existing) {
       return NextResponse.json({ error: "Reel not found" }, { status: 404 });
     }
 
-    const categories = await listCategories();
+    const categories = await listCategories(user.id);
     const thumbnailDataUrl =
       existing.thumbnail_data_url ||
       (await fetchBestThumbnailDataUrl(existing.reel_url, existing.permalink));
@@ -50,7 +51,7 @@ export async function PATCH(
       existingCategories: categories.map((c) => c.category),
     });
 
-    const updated = await updateReelCategorization(numericId, {
+    const updated = await updateReelCategorization(numericId, user.id, {
       ...aiResult,
       thumbnailDataUrl,
     });
@@ -62,7 +63,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Category is required" }, { status: 400 });
   }
 
-  const updated = await updateReelCategory(numericId, category.slice(0, 32));
+  const updated = await updateReelCategory(numericId, user.id, category.slice(0, 32));
   if (!updated) {
     return NextResponse.json({ error: "Reel not found" }, { status: 404 });
   }
@@ -74,7 +75,8 @@ export async function DELETE(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  if (!(await isAuthenticated())) {
+  const user = await requireActiveUser();
+  if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -84,7 +86,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
   }
 
-  const deleted = await deleteReel(numericId);
+  const deleted = await deleteReel(numericId, user.id);
   if (!deleted) {
     return NextResponse.json({ error: "Reel not found" }, { status: 404 });
   }

@@ -4,7 +4,9 @@ import { waitUntil } from "@vercel/functions";
 import {
   getLatestRecentReelBySender,
   getReelByIgMessageId,
+  getUserBySenderId,
   insertReel,
+  linkSenderIdByPairCode,
   listCategories,
   updateReelCategorization,
 } from "@/lib/db";
@@ -46,7 +48,7 @@ interface MetaWebhookBody {
 
 function verifyMetaSignature(rawBody: string, signatureHeader: string | null): boolean {
   const appSecret = process.env.META_APP_SECRET;
-  if (!appSecret) return true; // Skip check if not configured yet
+  if (!appSecret) return true;
   if (!signatureHeader || !signatureHeader.startsWith("sha256=")) return false;
 
   const expected =
@@ -78,6 +80,12 @@ async function processWebhookPayload(body: MetaWebhookBody): Promise<void> {
       const rawText = (msg.text || "").trim();
       const attachments = msg.attachments || [];
 
+      // Handle vault pairing codes like "LINK-4829"
+      if (senderId && /^LINK-\d{4}$/i.test(rawText) && attachments.length === 0) {
+        await linkSenderIdByPairCode(rawText, senderId);
+        continue;
+      }
+
       const supportedTypes = new Set([
         "ig_reel",
         "reel",
@@ -89,7 +97,6 @@ async function processWebhookPayload(body: MetaWebhookBody): Promise<void> {
         "story_mention",
       ]);
 
-      // Look for any supported Instagram post/reel/media attachment (or any attachment with a URL/title)
       const mediaAttachment =
         attachments.find((att) => att.type && supportedTypes.has(att.type)) ||
         attachments.find((att) => Boolean(att.payload?.url || att.payload?.title));
@@ -106,8 +113,6 @@ async function processWebhookPayload(body: MetaWebhookBody): Promise<void> {
         (mediaId ? `https://www.instagram.com/` : null);
 
       if (!reelUrl) {
-        // Instagram often sends a Reel's "Write a message..." note as a separate text DM
-        // right after the attachment, or the user may swipe-reply to an earlier Reel DM.
         if (rawText && senderId) {
           const replyMid = msg.reply_to?.mid;
           const targetReel = replyMid
@@ -119,7 +124,9 @@ async function processWebhookPayload(body: MetaWebhookBody): Promise<void> {
               targetReel.user_note && !replyMid
                 ? `${targetReel.user_note} — ${rawText}`
                 : rawText;
-            const existingCategories = (await listCategories()).map((c) => c.category);
+            const existingCategories = (await listCategories(targetReel.user_id)).map(
+              (c) => c.category
+            );
             const aiResult = await categorizeReel({
               caption: targetReel.caption,
               userNote: combinedNote,
@@ -127,7 +134,7 @@ async function processWebhookPayload(body: MetaWebhookBody): Promise<void> {
               thumbnailDataUrl: targetReel.thumbnail_data_url,
               existingCategories,
             });
-            await updateReelCategorization(targetReel.id, {
+            await updateReelCategorization(targetReel.id, targetReel.user_id, {
               ...aiResult,
               userNote: combinedNote,
             });
@@ -135,6 +142,9 @@ async function processWebhookPayload(body: MetaWebhookBody): Promise<void> {
         }
         continue;
       }
+
+      const owner = senderId ? await getUserBySenderId(senderId) : null;
+      const ownerId = owner?.id ?? null;
 
       const caption = (mediaAttachment?.payload?.title || "").trim();
       const userNote = textUrl ? rawText.replace(textUrl, "").trim() : rawText;
@@ -146,7 +156,7 @@ async function processWebhookPayload(body: MetaWebhookBody): Promise<void> {
         mediaAttachment?.payload?.url,
         permalink
       );
-      const existingCategories = (await listCategories()).map((c) => c.category);
+      const existingCategories = (await listCategories(ownerId)).map((c) => c.category);
 
       const aiResult = await categorizeReel({
         caption,
@@ -157,6 +167,7 @@ async function processWebhookPayload(body: MetaWebhookBody): Promise<void> {
       });
 
       await insertReel({
+        userId: ownerId,
         igMessageId,
         senderId,
         reelUrl: permalink || reelUrl,
@@ -172,10 +183,6 @@ async function processWebhookPayload(body: MetaWebhookBody): Promise<void> {
   }
 }
 
-/**
- * GET /api/webhook
- * Meta one-time verification handshake.
- */
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const mode = searchParams.get("hub.mode");
@@ -194,10 +201,6 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ error: "Verification failed" }, { status: 403 });
 }
 
-/**
- * POST /api/webhook
- * Receives incoming Instagram DM events from Meta and responds 200 OK immediately.
- */
 export async function POST(req: NextRequest) {
   const rawBody = await req.text();
   const signature = req.headers.get("x-hub-signature-256");
@@ -220,7 +223,6 @@ export async function POST(req: NextRequest) {
   try {
     waitUntil(work);
   } catch {
-    // Fallback outside Vercel runtime
     void work;
   }
 

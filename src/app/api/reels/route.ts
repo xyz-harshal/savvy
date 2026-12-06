@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isAuthenticated } from "@/lib/auth";
+import { requireActiveUser } from "@/lib/auth";
 import { insertReel, listCategories, listReels } from "@/lib/db";
 import { categorizeReel } from "@/lib/gemini";
 import { fetchBestThumbnailDataUrl, normalizeInstagramPermalink } from "@/lib/media";
 
 export async function GET(req: NextRequest) {
-  if (!(await isAuthenticated())) {
+  const user = await requireActiveUser();
+  if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -15,8 +16,8 @@ export async function GET(req: NextRequest) {
 
   try {
     const [reels, categories] = await Promise.all([
-      listReels({ category, query }),
-      listCategories(),
+      listReels({ userId: user.id, category, query }),
+      listCategories(user.id),
     ]);
     return NextResponse.json({ reels, categories });
   } catch (error) {
@@ -26,7 +27,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await isAuthenticated())) {
+  const user = await requireActiveUser();
+  if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -54,7 +56,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const [existingCategoriesResult, thumbnailDataUrl] = await Promise.all([
-      listCategories(),
+      listCategories(user.id),
       fetchBestThumbnailDataUrl(rawUrl, permalink),
     ]);
     const existingCategories = existingCategoriesResult.map((c) => c.category);
@@ -67,6 +69,7 @@ export async function POST(req: NextRequest) {
     });
 
     const reel = await insertReel({
+      userId: user.id,
       reelUrl: permalink || rawUrl,
       permalink,
       caption,

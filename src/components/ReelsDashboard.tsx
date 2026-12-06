@@ -2,17 +2,26 @@
 
 import { useState, useEffect, useRef, type FormEvent } from "react";
 import {
+  ArrowLeft,
+  Bookmark,
+  Check,
+  Clapperboard,
+  Copy,
   ExternalLink,
-  Film,
+  Home,
+  Link2,
   LogOut,
-  Plus,
+  PlusSquare,
+  RotateCcw,
   Search,
   Sparkles,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
-import { STARTER_CATEGORIES, type ReelRecord } from "@/lib/types";
+import { STARTER_CATEGORIES, type ReelRecord, type UserRecord } from "@/lib/types";
 import { getInstagramEmbedUrl } from "@/lib/media";
+import { ThemeToggle } from "./ThemeToggle";
 
 interface CategoryCount {
   category: string;
@@ -20,10 +29,10 @@ interface CategoryCount {
 }
 
 interface ReelsDashboardProps {
+  currentUser: UserRecord;
   initialReels: ReelRecord[];
   initialCategories: CategoryCount[];
   dbConfigured: boolean;
-  hasPin: boolean;
 }
 
 function ReelCardMedia({ reel }: { reel: ReelRecord }) {
@@ -75,12 +84,12 @@ function ReelCardMedia({ reel }: { reel: ReelRecord }) {
             title={reel.summary || "Instagram Reel preview"}
             loading="lazy"
             tabIndex={-1}
-            className="pointer-events-none w-full h-[380px] -mt-12 border-0 bg-zinc-900"
+            className="pointer-events-none w-full h-[420px] -mt-14 border-0 bg-[#fafafa] dark:bg-[#121212]"
           />
         ) : (
-          <div className="h-full w-full flex flex-col items-center justify-center gap-2 text-zinc-500">
-            <Film className="h-8 w-8 text-fuchsia-400/70" />
-            <span className="text-xs">Loading preview...</span>
+          <div className="h-full w-full flex flex-col items-center justify-center gap-1.5 text-[#737373] dark:text-[#a8a8a8]">
+            <Clapperboard className="h-7 w-7 opacity-70" strokeWidth={1.6} />
+            <span className="text-[11px]">Loading...</span>
           </div>
         )}
       </div>
@@ -101,29 +110,94 @@ function ReelCardMedia({ reel }: { reel: ReelRecord }) {
   }
 
   return (
-    <div className="h-full w-full flex flex-col items-center justify-center gap-2 text-zinc-500">
-      <Film className="h-8 w-8 text-fuchsia-400/70" />
-      <span className="text-xs">Click to preview Reel</span>
+    <div className="h-full w-full flex flex-col items-center justify-center gap-1.5 text-[#737373] dark:text-[#a8a8a8] px-3 text-center">
+      <Clapperboard className="h-7 w-7 opacity-70" strokeWidth={1.6} />
+      <span className="text-[11px]">Tap to open</span>
     </div>
   );
 }
 
+function ReelTile({
+  reel,
+  onSelect,
+  showCategoryPill = true,
+}: {
+  reel: ReelRecord;
+  onSelect: (reel: ReelRecord) => void;
+  showCategoryPill?: boolean;
+}) {
+  return (
+    <article
+      onClick={() => onSelect(reel)}
+      className="group flex flex-col rounded-lg border border-[#dbdbdb] dark:border-[#262626] bg-white dark:bg-[#121212] overflow-hidden active:opacity-85 transition cursor-pointer"
+    >
+      {/* Portrait Instagram Reel-style Media Tile */}
+      <div className="relative aspect-[4/5] bg-[#fafafa] dark:bg-[#0a0a0a] overflow-hidden">
+        <ReelCardMedia reel={reel} />
+        {showCategoryPill && (
+          <span className="absolute top-2 left-2 z-10 rounded-full bg-black/65 backdrop-blur-md px-2.5 py-0.5 text-[10px] font-semibold text-white">
+            {reel.category}
+          </span>
+        )}
+        <div className="absolute top-2 right-2 z-10 rounded-full bg-black/50 p-1 text-white/90">
+          <Clapperboard className="h-3 w-3" strokeWidth={2} />
+        </div>
+        {/* Desktop hover scrim */}
+        <div className="hidden sm:flex absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity items-end p-3">
+          <p className="text-xs font-medium text-white line-clamp-3 leading-snug">
+            {reel.summary || reel.caption || "Saved Instagram Reel"}
+          </p>
+        </div>
+      </div>
+
+      {/* Compact Caption Footer */}
+      <div className="p-2.5 space-y-1 flex-1 flex flex-col justify-between">
+        <p className="text-xs font-medium text-[#262626] dark:text-[#f5f5f5] line-clamp-2 leading-snug">
+          {reel.summary || reel.caption || "Saved Instagram Reel"}
+        </p>
+        {reel.user_note ? (
+          <p className="text-[11px] font-medium text-[#0095f6] line-clamp-1">
+            {reel.user_note}
+          </p>
+        ) : reel.tags?.length > 0 ? (
+          <p className="text-[11px] text-[#737373] dark:text-[#a8a8a8] truncate">
+            {reel.tags
+              .slice(0, 3)
+              .map((t) => `#${t}`)
+              .join(" ")}
+          </p>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
 export function ReelsDashboard({
+  currentUser,
   initialReels,
   initialCategories,
   dbConfigured,
-  hasPin,
 }: ReelsDashboardProps) {
   const [reels, setReels] = useState<ReelRecord[]>(initialReels);
   const [categories, setCategories] = useState<CategoryCount[]>(initialCategories);
   const [activeCategory, setActiveCategory] = useState<string>("All");
+  const [showAllReels, setShowAllReels] = useState<boolean>(false);
   const [search, setSearch] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [selectedReel, setSelectedReel] = useState<ReelRecord | null>(null);
   const [showAddModal, setShowAddModal] = useState<boolean>(false);
   const [recategorizing, setRecategorizing] = useState<boolean>(false);
   const [customCategory, setCustomCategory] = useState<string>("");
+  const [copiedCode, setCopiedCode] = useState<boolean>(false);
+
+  // Admin Vaults modal state
+  const [showVaultsModal, setShowVaultsModal] = useState<boolean>(false);
+  const [adminUsers, setAdminUsers] = useState<UserRecord[]>([]);
+  const [newVaultName, setNewVaultName] = useState<string>("");
+  const [vaultsBusy, setVaultsBusy] = useState<boolean>(false);
 
   // Add Reel form state
   const [newUrl, setNewUrl] = useState("");
@@ -162,6 +236,30 @@ export function ReelsDashboard({
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCategory, search]);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setSelectedReel(null);
+        setShowAddModal(false);
+        setShowVaultsModal(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  function goToOverview() {
+    setActiveCategory("All");
+    setShowAllReels(false);
+    setSearch("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function focusSearch() {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    setTimeout(() => searchInputRef.current?.focus(), 120);
+  }
 
   async function handleAddReel(e: FormEvent) {
     e.preventDefault();
@@ -248,204 +346,557 @@ export function ReelsDashboard({
     window.location.reload();
   }
 
+  async function handleCopyPairCode() {
+    if (!currentUser.pair_code) return;
+    await navigator.clipboard.writeText(currentUser.pair_code);
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 2000);
+  }
+
+  async function openVaultsModal() {
+    setShowVaultsModal(true);
+    const res = await fetch("/api/admin/vaults");
+    if (res.ok) {
+      const data = (await res.json()) as { users: UserRecord[] };
+      setAdminUsers(data.users);
+    }
+  }
+
+  async function handleCreateVault(e: FormEvent) {
+    e.preventDefault();
+    if (!newVaultName.trim()) return;
+    setVaultsBusy(true);
+    try {
+      const res = await fetch("/api/admin/vaults", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "create", displayName: newVaultName }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { user: UserRecord };
+        setAdminUsers((prev) => [...prev, data.user]);
+        setNewVaultName("");
+      }
+    } finally {
+      setVaultsBusy(false);
+    }
+  }
+
+  async function handleResetVaultPin(userId: number) {
+    setVaultsBusy(true);
+    try {
+      const res = await fetch("/api/admin/vaults", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reset_pin", userId }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { user: UserRecord };
+        setAdminUsers((prev) => prev.map((u) => (u.id === data.user.id ? data.user : u)));
+      }
+    } finally {
+      setVaultsBusy(false);
+    }
+  }
+
   const totalCount = categories.reduce((sum, c) => sum + c.count, 0);
   const availableCategoryNames = Array.from(
     new Set([...STARTER_CATEGORIES, ...categories.map((c) => c.category)])
   );
+  const isOverview = activeCategory === "All" && !showAllReels && !search.trim();
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100">
-      {/* Header */}
-      <header className="sticky top-0 z-20 border-b border-zinc-800/80 bg-zinc-950/85 backdrop-blur-md">
-        <div className="mx-auto max-w-6xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-fuchsia-500 to-amber-500 flex items-center justify-center text-white shadow">
-              <Film className="h-4 w-4" />
-            </div>
-            <div>
-              <h1 className="text-base font-semibold leading-tight">Savvy</h1>
-              <p className="text-[11px] text-zinc-400">
-                {totalCount} saved {totalCount === 1 ? "Reel" : "Reels"}
-              </p>
-            </div>
-          </div>
+    <div className="min-h-dvh bg-white dark:bg-black text-[#262626] dark:text-[#f5f5f5]">
+      {/* Desktop Left Sidebar (Authentic Instagram Web Layout) */}
+      <aside className="hidden md:flex fixed inset-y-0 left-0 z-30 w-[72px] xl:w-[244px] flex-col justify-between border-r border-[#dbdbdb] dark:border-[#262626] bg-white dark:bg-black px-3 py-6">
+        <div className="space-y-6">
+          {/* Wordmark / Icon */}
+          <button
+            type="button"
+            onClick={goToOverview}
+            className="w-full flex items-center justify-center xl:justify-start px-3 py-2 cursor-pointer"
+          >
+            <span className="hidden xl:inline text-2xl font-bold italic tracking-tight bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888] bg-clip-text text-transparent">
+              Savvy
+            </span>
+            <span className="xl:hidden h-8 w-8 rounded-lg bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888] flex items-center justify-center text-white text-sm font-bold italic">
+              S
+            </span>
+          </button>
 
-          <div className="flex items-center gap-2 flex-1 max-w-md min-w-[200px]">
-            <div className="relative flex-1">
-              <Search className="h-4 w-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search captions, tags, notes..."
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-900 pl-9 pr-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-fuchsia-500 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
+          {/* Primary Nav */}
+          <nav className="space-y-1">
             <button
+              type="button"
               onClick={() => setShowAddModal(true)}
               disabled={!dbConfigured}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-600 px-3.5 py-2 text-sm font-medium text-white hover:opacity-95 disabled:opacity-40 transition cursor-pointer"
+              className="w-full flex items-center justify-center xl:justify-start gap-4 rounded-lg px-3 py-3 text-[15px] hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] disabled:opacity-40 transition cursor-pointer"
             >
-              <Plus className="h-4 w-4" />
-              <span>Add Reel</span>
+              <PlusSquare className="h-6 w-6 shrink-0" strokeWidth={1.8} />
+              <span className="hidden xl:inline">Create</span>
             </button>
-            {hasPin && (
+
+            {currentUser.is_admin && (
               <button
-                onClick={handleLogout}
-                title="Lock Vault"
-                className="inline-flex items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 p-2 text-zinc-400 hover:text-zinc-100 hover:border-zinc-700 transition cursor-pointer"
+                type="button"
+                onClick={openVaultsModal}
+                className="w-full flex items-center justify-center xl:justify-start gap-4 rounded-lg px-3 py-3 text-[15px] hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] transition cursor-pointer"
               >
-                <LogOut className="h-4 w-4" />
+                <Users className="h-6 w-6 shrink-0" strokeWidth={1.8} />
+                <span className="hidden xl:inline">Vaults</span>
               </button>
             )}
-          </div>
+
+            <button
+              type="button"
+              onClick={goToOverview}
+              className="w-full flex items-center justify-center xl:justify-start gap-4 rounded-lg px-3 py-3 text-[15px] hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] transition cursor-pointer"
+            >
+              <div className="h-6 w-6 shrink-0 rounded-full p-[1.5px] bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888]">
+                <div className="h-full w-full rounded-full bg-white dark:bg-black flex items-center justify-center text-[11px] font-bold">
+                  {currentUser.display_name.slice(0, 1).toUpperCase()}
+                </div>
+              </div>
+              <span className="hidden xl:inline truncate">{currentUser.display_name}</span>
+            </button>
+          </nav>
         </div>
 
-        {/* Category Pills */}
-        <div className="mx-auto max-w-6xl px-4 pb-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
+        {/* Bottom Sidebar Controls */}
+        <div className="space-y-1">
+          <ThemeToggle variant="sidebar" />
           <button
-            onClick={() => setActiveCategory("All")}
-            className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition cursor-pointer ${
-              activeCategory === "All"
-                ? "bg-zinc-100 text-zinc-950"
-                : "bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-zinc-200"
-            }`}
+            type="button"
+            onClick={handleLogout}
+            className="w-full flex items-center justify-center xl:justify-start gap-4 rounded-lg px-3 py-3 text-[15px] text-[#262626] dark:text-[#f5f5f5] hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] transition cursor-pointer"
           >
-            All ({totalCount})
+            <LogOut className="h-6 w-6 shrink-0" strokeWidth={1.8} />
+            <span className="hidden xl:inline">Log out</span>
           </button>
-          {categories.map((c) => (
+        </div>
+      </aside>
+
+      {/* Mobile Top Header */}
+      <header className="md:hidden sticky top-0 z-20 border-b border-[#dbdbdb] dark:border-[#262626] bg-white/95 dark:bg-black/95 backdrop-blur-md">
+        <div className="px-4 h-14 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={goToOverview}
+            className="text-xl font-bold italic tracking-tight bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888] bg-clip-text text-transparent cursor-pointer"
+          >
+            Savvy
+          </button>
+
+          <div className="flex items-center gap-1">
+            <ThemeToggle />
+            {currentUser.is_admin && (
+              <button
+                type="button"
+                onClick={openVaultsModal}
+                aria-label="Manage Vaults"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#262626] dark:text-[#f5f5f5] hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] cursor-pointer"
+              >
+                <Users className="h-5 w-5" strokeWidth={1.9} />
+              </button>
+            )}
             <button
-              key={c.category}
-              onClick={() => setActiveCategory(c.category)}
-              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition cursor-pointer ${
-                activeCategory === c.category
-                  ? "bg-fuchsia-600 text-white"
-                  : "bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-zinc-200"
-              }`}
+              type="button"
+              onClick={handleLogout}
+              aria-label="Log out"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#262626] dark:text-[#f5f5f5] hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] cursor-pointer"
             >
-              {c.category} ({c.count})
+              <LogOut className="h-5 w-5" strokeWidth={1.9} />
             </button>
-          ))}
+          </div>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="mx-auto max-w-6xl px-4 py-6">
-        {!dbConfigured ? (
-          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-6 text-sm text-amber-200 space-y-2">
-            <h2 className="font-semibold text-base text-amber-100">
-              Setup Required: Connect Neon DB &amp; Gemini API
-            </h2>
-            <p className="text-amber-200/80">
-              Copy <code className="px-1.5 py-0.5 rounded bg-zinc-900">.env.example</code> to{" "}
-              <code className="px-1.5 py-0.5 rounded bg-zinc-900">.env.local</code>, add your{" "}
-              <code className="px-1.5 py-0.5 rounded bg-zinc-900">DATABASE_URL</code> and{" "}
-              <code className="px-1.5 py-0.5 rounded bg-zinc-900">GEMINI_API_KEY</code>, then restart
-              the server. See <code className="px-1.5 py-0.5 rounded bg-zinc-900">README.md</code>{" "}
-              for the full Meta Webhook &amp; Vercel walkthrough.
-            </p>
-          </div>
-        ) : reels.length === 0 ? (
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-12 text-center space-y-3">
-            <div className="mx-auto h-12 w-12 rounded-2xl bg-zinc-800 flex items-center justify-center text-zinc-400">
-              <Sparkles className="h-6 w-6" />
+      {/* Main Content Area */}
+      <div className="md:pl-[72px] xl:pl-[244px] pb-20 md:pb-12">
+        <main className="mx-auto max-w-[935px] px-3 sm:px-6 pt-4 sm:pt-7 space-y-6">
+          {/* Instagram Profile / Saved Vault Header */}
+          <section className="flex items-center gap-4 sm:gap-7 pb-4 border-b border-[#dbdbdb] dark:border-[#262626]">
+            <div className="p-[3px] rounded-full bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888] shrink-0">
+              <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-full bg-white dark:bg-black p-[2.5px]">
+                <div className="h-full w-full rounded-full bg-[#fafafa] dark:bg-[#121212] flex items-center justify-center text-xl sm:text-2xl font-bold">
+                  {currentUser.display_name.slice(0, 1).toUpperCase()}
+                </div>
+              </div>
             </div>
-            <h2 className="text-lg font-medium">
-              {loading ? "Loading Reels..." : "No Reels found"}
-            </h2>
-            <p className="text-sm text-zinc-400 max-w-md mx-auto">
-              DM any Reel to your Instagram bot account, or click <strong>Add Reel</strong> above to
-              save and categorize one right now.
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {reels.map((reel) => (
-              <article
-                key={reel.id}
-                onClick={() => setSelectedReel(reel)}
-                className="group rounded-2xl border border-zinc-800 bg-zinc-900/60 overflow-hidden hover:border-zinc-700 hover:bg-zinc-900 transition cursor-pointer flex flex-col"
-              >
-                {/* Thumbnail / Visual Header */}
-                <div className="relative aspect-[16/10] bg-gradient-to-br from-zinc-900 via-zinc-800 to-zinc-900 overflow-hidden">
-                  <ReelCardMedia reel={reel} />
-                  <span className="absolute top-2.5 left-2.5 z-10 rounded-full bg-zinc-950/80 backdrop-blur px-2.5 py-1 text-[11px] font-medium text-fuchsia-300 border border-zinc-700/60">
-                    {reel.category}
+
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg sm:text-xl font-semibold truncate">
+                  {currentUser.display_name}
+                </h1>
+                {currentUser.ig_sender_id && (
+                  <span className="rounded-md bg-[#efefef] dark:bg-[#262626] px-2 py-0.5 text-[11px] font-medium text-[#737373] dark:text-[#a8a8a8]">
+                    Synced with @savvy.twin
                   </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-4 text-xs sm:text-sm">
+                <span>
+                  <strong className="font-semibold">{totalCount}</strong>{" "}
+                  <span className="text-[#737373] dark:text-[#a8a8a8]">saved</span>
+                </span>
+                <span>
+                  <strong className="font-semibold">{categories.length}</strong>{" "}
+                  <span className="text-[#737373] dark:text-[#a8a8a8]">collections</span>
+                </span>
+              </div>
+
+              {/* Instagram-pill Search Bar */}
+              <div className="relative pt-1 max-w-md">
+                <Search className="h-4 w-4 text-[#737373] dark:text-[#a8a8a8] absolute left-3 top-1/2 -translate-y-1/2 mt-0.5 pointer-events-none" />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search saved Reels, tags, notes"
+                  className="w-full rounded-lg bg-[#efefef] dark:bg-[#262626] pl-9 pr-8 py-1.5 text-sm text-[#262626] dark:text-[#f5f5f5] placeholder:text-[#737373] dark:placeholder:text-[#a8a8a8] focus:outline-none focus:ring-1 focus:ring-[#a8a8a8]"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 mt-0.5 rounded-full p-0.5 text-[#737373] hover:text-[#262626] dark:hover:text-white cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* Instagram Pairing Prompt (if IG DM not linked yet) */}
+          {!currentUser.ig_sender_id && currentUser.pair_code && (
+            <div className="rounded-xl border border-[#dbdbdb] dark:border-[#262626] bg-[#fafafa] dark:bg-[#121212] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <Link2 className="h-5 w-5 text-[#0095f6] shrink-0 mt-0.5" />
+                <div className="text-xs sm:text-sm space-y-0.5">
+                  <p className="font-semibold">Connect your Instagram DMs</p>
+                  <p className="text-[#737373] dark:text-[#a8a8a8]">
+                    DM{" "}
+                    <code className="px-1.5 py-0.5 rounded bg-white dark:bg-black border border-[#dbdbdb] dark:border-[#363636] font-mono text-[#0095f6] font-semibold">
+                      {currentUser.pair_code}
+                    </code>{" "}
+                    to <strong className="text-[#262626] dark:text-[#f5f5f5]">@savvy.twin</strong>{" "}
+                    on Instagram, then refresh.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyPairCode}
+                className="self-start sm:self-center inline-flex items-center gap-1.5 rounded-lg bg-[#0095f6] hover:bg-[#1877f2] px-3.5 py-1.5 text-xs font-semibold text-white transition cursor-pointer"
+              >
+                {copiedCode ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>{copiedCode ? "Copied" : "Copy code"}</span>
+              </button>
+            </div>
+          )}
+
+          {/* Story-Tray Highlights for Collections */}
+          <section className="flex items-center gap-4 overflow-x-auto no-scrollbar pb-1">
+            <button
+              type="button"
+              onClick={goToOverview}
+              className="flex flex-col items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <div
+                className={`p-[2px] rounded-full ${
+                  isOverview
+                    ? "bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888]"
+                    : "bg-[#dbdbdb] dark:bg-[#262626]"
+                }`}
+              >
+                <div className="h-14 w-14 rounded-full bg-white dark:bg-black p-[2px]">
+                  <div className="h-full w-full rounded-full bg-[#fafafa] dark:bg-[#121212] flex items-center justify-center">
+                    <Bookmark className="h-5 w-5" strokeWidth={1.8} />
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`text-[11px] max-w-[68px] truncate ${
+                  isOverview ? "font-semibold" : "text-[#737373] dark:text-[#a8a8a8]"
+                }`}
+              >
+                Overview
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveCategory("All");
+                setShowAllReels(true);
+              }}
+              className="flex flex-col items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <div
+                className={`p-[2px] rounded-full ${
+                  activeCategory === "All" && showAllReels
+                    ? "bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888]"
+                    : "bg-[#dbdbdb] dark:bg-[#262626]"
+                }`}
+              >
+                <div className="h-14 w-14 rounded-full bg-white dark:bg-black p-[2px]">
+                  <div className="h-full w-full rounded-full bg-[#fafafa] dark:bg-[#121212] flex items-center justify-center">
+                    <Clapperboard className="h-5 w-5" strokeWidth={1.8} />
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`text-[11px] max-w-[68px] truncate ${
+                  activeCategory === "All" && showAllReels
+                    ? "font-semibold"
+                    : "text-[#737373] dark:text-[#a8a8a8]"
+                }`}
+              >
+                All ({totalCount})
+              </span>
+            </button>
+
+            {categories.map((c) => {
+              const isActive = activeCategory === c.category;
+              return (
+                <button
+                  key={c.category}
+                  type="button"
+                  onClick={() => {
+                    setActiveCategory(c.category);
+                    setShowAllReels(false);
+                  }}
+                  className="flex flex-col items-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  <div
+                    className={`p-[2px] rounded-full ${
+                      isActive
+                        ? "bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888]"
+                        : "bg-[#dbdbdb] dark:bg-[#262626]"
+                    }`}
+                  >
+                    <div className="h-14 w-14 rounded-full bg-white dark:bg-black p-[2px]">
+                      <div className="h-full w-full rounded-full bg-[#fafafa] dark:bg-[#121212] flex items-center justify-center text-sm font-semibold">
+                        {c.category.slice(0, 2).toUpperCase()}
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`text-[11px] max-w-[72px] truncate ${
+                      isActive ? "font-semibold" : "text-[#737373] dark:text-[#a8a8a8]"
+                    }`}
+                  >
+                    {c.category} ({c.count})
+                  </span>
+                </button>
+              );
+            })}
+          </section>
+
+          {/* Feed / Collections Body */}
+          {reels.length === 0 ? (
+            <div className="rounded-xl border border-[#dbdbdb] dark:border-[#262626] bg-[#fafafa] dark:bg-[#121212] p-12 text-center space-y-3">
+              <div className="mx-auto h-14 w-14 rounded-full border-2 border-[#262626] dark:border-[#f5f5f5] flex items-center justify-center">
+                <Bookmark className="h-6 w-6" strokeWidth={1.6} />
+              </div>
+              <h2 className="text-lg font-semibold">
+                {loading ? "Loading Reels..." : "Save"}
+              </h2>
+              <p className="text-sm text-[#737373] dark:text-[#a8a8a8] max-w-sm mx-auto">
+                DM Reels or posts to <strong>@savvy.twin</strong> on Instagram, or tap{" "}
+                <strong>Create</strong> to save one here.
+              </p>
+            </div>
+          ) : isOverview ? (
+            <div className="space-y-9">
+              {/* Section 1: All Reels (first 4) */}
+              <section className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Bookmark className="h-4 w-4 text-[#737373] dark:text-[#a8a8a8]" />
+                    <h2 className="text-sm font-semibold">All Reels</h2>
+                    <span className="text-xs text-[#737373] dark:text-[#a8a8a8]">
+                      ({totalCount})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAllReels(true);
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    className="text-xs sm:text-sm font-semibold text-[#0095f6] hover:text-[#1877f2] transition cursor-pointer"
+                  >
+                    Show more
+                  </button>
                 </div>
 
-                {/* Card Body */}
-                <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                  <div className="space-y-1.5">
-                    <p className="text-sm font-medium text-zinc-100 line-clamp-2">
-                      {reel.summary || reel.caption || "Saved Instagram Reel"}
-                    </p>
-                    {reel.user_note && (
-                      <p className="text-xs text-amber-300/90 line-clamp-1">
-                        Note: {reel.user_note}
-                      </p>
-                    )}
-                    {reel.caption && reel.summary !== reel.caption && (
-                      <p className="text-xs text-zinc-400 line-clamp-2">{reel.caption}</p>
-                    )}
-                  </div>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+                  {reels.slice(0, 4).map((reel) => (
+                    <ReelTile key={reel.id} reel={reel} onSelect={setSelectedReel} />
+                  ))}
+                </div>
+              </section>
 
-                  {reel.tags?.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {reel.tags.slice(0, 4).map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-md bg-zinc-800/90 px-2 py-0.5 text-[11px] text-zinc-300"
-                        >
-                          #{tag}
+              {/* Category Sections (first 4 each) */}
+              {categories.map((cat) => {
+                const catReels = reels.filter((r) => r.category === cat.category).slice(0, 4);
+                if (catReels.length === 0) return null;
+
+                return (
+                  <section
+                    key={cat.category}
+                    className="space-y-3 pt-5 border-t border-[#efefef] dark:border-[#262626]"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-sm font-semibold">{cat.category}</h2>
+                        <span className="text-xs text-[#737373] dark:text-[#a8a8a8]">
+                          ({cat.count})
                         </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveCategory(cat.category);
+                          setShowAllReels(false);
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                        className="text-xs sm:text-sm font-semibold text-[#0095f6] hover:text-[#1877f2] transition cursor-pointer"
+                      >
+                        Show more
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+                      {catReels.map((reel) => (
+                        <ReelTile
+                          key={reel.id}
+                          reel={reel}
+                          onSelect={setSelectedReel}
+                          showCategoryPill={false}
+                        />
                       ))}
                     </div>
-                  )}
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </main>
+                  </section>
+                );
+              })}
+            </div>
+          ) : (
+            <section className="space-y-4">
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={goToOverview}
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0095f6] hover:text-[#1877f2] transition cursor-pointer"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  <span>Overview</span>
+                </button>
+                <h2 className="text-sm font-semibold">
+                  {search.trim()
+                    ? `Search results (${reels.length})`
+                    : activeCategory !== "All"
+                      ? `${activeCategory} (${reels.length})`
+                      : `All Reels (${reels.length})`}
+                </h2>
+              </div>
 
-      {/* Preview Modal */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-3">
+                {reels.map((reel) => (
+                  <ReelTile key={reel.id} reel={reel} onSelect={setSelectedReel} />
+                ))}
+              </div>
+            </section>
+          )}
+        </main>
+      </div>
+
+      {/* Mobile Fixed Bottom Navigation Bar (Authentic Instagram Mobile UI) */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[#dbdbdb] dark:border-[#262626] bg-white/95 dark:bg-black/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]">
+        <div className="h-13 grid grid-cols-5 items-center">
+          <button
+            type="button"
+            onClick={goToOverview}
+            aria-label="Home"
+            className="flex items-center justify-center h-full cursor-pointer"
+          >
+            <Home className="h-6 w-6" strokeWidth={isOverview ? 2.5 : 1.7} />
+          </button>
+
+          <button
+            type="button"
+            onClick={focusSearch}
+            aria-label="Search"
+            className="flex items-center justify-center h-full cursor-pointer"
+          >
+            <Search className="h-6 w-6" strokeWidth={search ? 2.5 : 1.7} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowAddModal(true)}
+            disabled={!dbConfigured}
+            aria-label="Add Reel"
+            className="flex items-center justify-center h-full disabled:opacity-40 cursor-pointer"
+          >
+            <PlusSquare className="h-6 w-6" strokeWidth={1.8} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveCategory("All");
+              setShowAllReels(true);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+            aria-label="All Reels"
+            className="flex items-center justify-center h-full cursor-pointer"
+          >
+            <Clapperboard className="h-6 w-6" strokeWidth={showAllReels ? 2.5 : 1.7} />
+          </button>
+
+          <button
+            type="button"
+            onClick={currentUser.is_admin ? openVaultsModal : goToOverview}
+            aria-label="Profile"
+            className="flex items-center justify-center h-full cursor-pointer"
+          >
+            <div className="h-6 w-6 rounded-full p-[1.5px] bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888]">
+              <div className="h-full w-full rounded-full bg-white dark:bg-black flex items-center justify-center text-[10px] font-bold">
+                {currentUser.display_name.slice(0, 1).toUpperCase()}
+              </div>
+            </div>
+          </button>
+        </div>
+      </nav>
+
+      {/* Instagram-Style Split Preview Modal / Mobile Bottom Sheet */}
       {selectedReel && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
           onClick={() => setSelectedReel(null)}
         >
           <div
-            className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl"
+            className="w-full sm:max-w-4xl max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-xl border border-[#dbdbdb] dark:border-[#262626] bg-white dark:bg-[#121212] shadow-2xl pb-[env(safe-area-inset-bottom)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-3.5">
-              <div className="flex items-center gap-2">
-                <span className="rounded-full bg-fuchsia-600/20 border border-fuchsia-500/40 px-2.5 py-0.5 text-xs font-medium text-fuchsia-300">
-                  {selectedReel.category}
-                </span>
-                <span className="text-xs text-zinc-500">
-                  {new Date(selectedReel.created_at).toLocaleDateString()}
-                </span>
-              </div>
-              <button
-                onClick={() => setSelectedReel(null)}
-                className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
+            <div className="sm:hidden flex justify-center pt-2.5 pb-1">
+              <div className="h-1 w-10 rounded-full bg-[#dbdbdb] dark:bg-[#363636]" />
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 p-5">
-              {/* Left: Lazy-loaded Instagram Embed, Cached Image, or Video Fallback */}
-              <div className="rounded-xl overflow-hidden border border-zinc-800 bg-zinc-900 min-h-[420px] flex items-center justify-center">
+            <div className="grid grid-cols-1 md:grid-cols-2">
+              {/* Left: Media Player */}
+              <div className="bg-black flex items-center justify-center min-h-[360px] sm:min-h-[480px]">
                 {getInstagramEmbedUrl(selectedReel.reel_url) ? (
                   <iframe
                     src={getInstagramEmbedUrl(selectedReel.reel_url)!}
-                    className="w-full h-[480px] border-0 bg-white"
+                    className="w-full h-[460px] sm:h-[520px] border-0 bg-white"
                     allow="autoplay; encrypted-media"
                     loading="lazy"
                     title="Instagram Reel Preview"
@@ -455,127 +906,148 @@ export function ReelsDashboard({
                   <img
                     src={selectedReel.thumbnail_data_url}
                     alt="Reel preview"
-                    className="w-full h-full object-contain"
+                    className="w-full h-full max-h-[520px] object-contain"
                   />
                 ) : selectedReel.reel_url && selectedReel.reel_url !== "https://www.instagram.com/" ? (
                   <video
                     src={selectedReel.reel_url}
                     controls
                     playsInline
-                    className="w-full max-h-[480px] object-contain"
+                    className="w-full max-h-[520px] object-contain"
                   />
                 ) : (
-                  <div className="p-6 text-center space-y-2 text-zinc-400">
-                    <Film className="h-10 w-10 mx-auto text-zinc-600" />
-                    <p className="text-sm">Embed unavailable for this link.</p>
+                  <div className="p-6 text-center space-y-2 text-[#a8a8a8]">
+                    <Clapperboard className="h-10 w-10 mx-auto" strokeWidth={1.6} />
+                    <p className="text-sm">Preview unavailable for this link.</p>
                   </div>
                 )}
               </div>
 
-              {/* Right: Metadata & Controls */}
-              <div className="flex flex-col justify-between gap-5">
-                <div className="space-y-4">
-                  <div>
-                    <h3 className="text-xs uppercase tracking-wider text-zinc-500 mb-1">
-                      AI Summary
-                    </h3>
-                    <p className="text-sm text-zinc-100">
-                      {selectedReel.summary || "No summary available."}
-                    </p>
+              {/* Right: Instagram Post Details Pane */}
+              <div className="flex flex-col justify-between border-t md:border-t-0 md:border-l border-[#dbdbdb] dark:border-[#262626]">
+                {/* Header */}
+                <div>
+                  <div className="flex items-center justify-between px-4 py-3 border-b border-[#dbdbdb] dark:border-[#262626]">
+                    <div className="flex items-center gap-2.5">
+                      <div className="p-[1.5px] rounded-full bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888]">
+                        <div className="h-8 w-8 rounded-full bg-white dark:bg-[#121212] flex items-center justify-center text-xs font-bold">
+                          {currentUser.display_name.slice(0, 1).toUpperCase()}
+                        </div>
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold">{selectedReel.category}</p>
+                        <p className="text-[11px] text-[#737373] dark:text-[#a8a8a8]">
+                          Saved {new Date(selectedReel.created_at).toLocaleDateString()}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setSelectedReel(null)}
+                      aria-label="Close preview"
+                      className="rounded-full p-1.5 text-[#737373] hover:text-[#262626] dark:hover:text-white cursor-pointer"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
                   </div>
 
-                  {selectedReel.user_note && (
-                    <div>
-                      <h3 className="text-xs uppercase tracking-wider text-zinc-500 mb-1">
-                        Your Note
-                      </h3>
-                      <p className="text-sm text-amber-300">{selectedReel.user_note}</p>
-                    </div>
-                  )}
-
-                  {selectedReel.caption && (
-                    <div>
-                      <h3 className="text-xs uppercase tracking-wider text-zinc-500 mb-1">
-                        Original Caption
-                      </h3>
-                      <p className="text-xs text-zinc-300 whitespace-pre-wrap max-h-36 overflow-y-auto">
-                        {selectedReel.caption}
+                  {/* Body */}
+                  <div className="p-4 space-y-4">
+                    <div className="space-y-1">
+                      <p className="text-sm leading-relaxed">
+                        <span className="font-semibold mr-1.5">{currentUser.display_name}</span>
+                        {selectedReel.summary || "No summary available."}
                       </p>
                     </div>
-                  )}
 
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <label
-                        htmlFor="modal-category"
-                        className="block text-xs uppercase tracking-wider text-zinc-500"
-                      >
-                        Category
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => handleRecategorize(selectedReel.id)}
-                        disabled={recategorizing}
-                        className="inline-flex items-center gap-1 text-xs text-fuchsia-400 hover:text-fuchsia-300 disabled:opacity-50 transition cursor-pointer"
-                      >
-                        <Sparkles className="h-3.5 w-3.5" />
-                        <span>{recategorizing ? "Categorizing..." : "Re-run AI"}</span>
-                      </button>
-                    </div>
-                    <select
-                      id="modal-category"
-                      value={selectedReel.category}
-                      onChange={(e) => handleUpdateCategory(selectedReel.id, e.target.value)}
-                      className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 focus:border-fuchsia-500 focus:outline-none"
-                    >
-                      {availableCategoryNames.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                    </select>
-                    <form
-                      onSubmit={(e) => handleCustomCategorySubmit(e, selectedReel.id)}
-                      className="flex items-center gap-2"
-                    >
-                      <input
-                        type="text"
-                        value={customCategory}
-                        onChange={(e) => setCustomCategory(e.target.value)}
-                        placeholder="Or type a custom category..."
-                        maxLength={32}
-                        className="flex-1 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-fuchsia-500 focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        disabled={!customCategory.trim()}
-                        className="rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-40 transition cursor-pointer"
-                      >
-                        Set
-                      </button>
-                    </form>
-                  </div>
+                    {selectedReel.user_note && (
+                      <div className="rounded-lg bg-[#fafafa] dark:bg-black border border-[#dbdbdb] dark:border-[#262626] px-3 py-2 text-xs">
+                        <span className="font-semibold text-[#0095f6] mr-1">Note:</span>
+                        <span>{selectedReel.user_note}</span>
+                      </div>
+                    )}
 
-                  {selectedReel.tags?.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {selectedReel.tags.map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-md bg-zinc-900 border border-zinc-800 px-2 py-0.5 text-xs text-zinc-300"
+                    {selectedReel.caption && (
+                      <p className="text-xs text-[#737373] dark:text-[#a8a8a8] whitespace-pre-wrap max-h-32 overflow-y-auto leading-relaxed">
+                        {selectedReel.caption}
+                      </p>
+                    )}
+
+                    {selectedReel.tags?.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {selectedReel.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="text-xs text-[#00376b] dark:text-[#e0f1ff] font-medium"
+                          >
+                            #{tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="pt-2 border-t border-[#efefef] dark:border-[#262626] space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label
+                          htmlFor="modal-category"
+                          className="text-xs font-semibold text-[#737373] dark:text-[#a8a8a8]"
                         >
-                          #{tag}
-                        </span>
-                      ))}
+                          Collection
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleRecategorize(selectedReel.id)}
+                          disabled={recategorizing}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0095f6] hover:text-[#1877f2] disabled:opacity-50 cursor-pointer"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          <span>{recategorizing ? "Categorizing..." : "Re-run AI"}</span>
+                        </button>
+                      </div>
+
+                      <select
+                        id="modal-category"
+                        value={selectedReel.category}
+                        onChange={(e) => handleUpdateCategory(selectedReel.id, e.target.value)}
+                        className="w-full rounded-lg border border-[#dbdbdb] dark:border-[#363636] bg-[#fafafa] dark:bg-black px-3 py-2 text-sm focus:outline-none focus:border-[#a8a8a8]"
+                      >
+                        {availableCategoryNames.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+
+                      <form
+                        onSubmit={(e) => handleCustomCategorySubmit(e, selectedReel.id)}
+                        className="flex items-center gap-2"
+                      >
+                        <input
+                          type="text"
+                          value={customCategory}
+                          onChange={(e) => setCustomCategory(e.target.value)}
+                          placeholder="New collection name..."
+                          maxLength={32}
+                          className="flex-1 rounded-lg border border-[#dbdbdb] dark:border-[#363636] bg-[#fafafa] dark:bg-black px-3 py-1.5 text-xs focus:outline-none focus:border-[#a8a8a8]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!customCategory.trim()}
+                          className="rounded-lg bg-[#efefef] dark:bg-[#262626] px-3 py-1.5 text-xs font-semibold hover:opacity-80 disabled:opacity-40 cursor-pointer"
+                        >
+                          Move
+                        </button>
+                      </form>
                     </div>
-                  )}
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-2 pt-3 border-t border-zinc-800">
+                {/* Footer Actions */}
+                <div className="flex items-center gap-2 p-4 border-t border-[#dbdbdb] dark:border-[#262626]">
                   <a
                     href={selectedReel.reel_url}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-100 px-4 py-2.5 text-sm font-medium text-zinc-950 hover:bg-white transition"
+                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-[#0095f6] hover:bg-[#1877f2] px-4 py-2.5 text-sm font-semibold text-white transition"
                   >
                     <ExternalLink className="h-4 w-4" />
                     <span>Open on Instagram</span>
@@ -583,7 +1055,8 @@ export function ReelsDashboard({
                   <button
                     onClick={() => handleDelete(selectedReel.id)}
                     title="Delete Reel"
-                    className="inline-flex items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/10 p-2.5 text-rose-400 hover:bg-rose-500/20 transition cursor-pointer"
+                    aria-label="Delete Reel"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#dbdbdb] dark:border-[#363636] text-[#ed4956] hover:bg-[#ed4956]/10 transition cursor-pointer"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -594,21 +1067,26 @@ export function ReelsDashboard({
         </div>
       )}
 
-      {/* Add Reel Modal */}
+      {/* Create / Add Reel Modal */}
       {showAddModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
           onClick={() => setShowAddModal(false)}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-950 p-5 shadow-2xl"
+            className="w-full sm:max-w-md rounded-t-2xl sm:rounded-xl border border-[#dbdbdb] dark:border-[#262626] bg-white dark:bg-[#262626] p-5 pb-7 sm:pb-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-semibold">Add Reel Manually</h2>
+            <div className="sm:hidden flex justify-center pb-3">
+              <div className="h-1 w-10 rounded-full bg-[#dbdbdb] dark:bg-[#555555]" />
+            </div>
+
+            <div className="flex items-center justify-between pb-3 mb-4 border-b border-[#dbdbdb] dark:border-[#363636]">
+              <h2 className="text-base font-semibold">Save Reel</h2>
               <button
                 onClick={() => setShowAddModal(false)}
-                className="rounded-lg p-1 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                aria-label="Close"
+                className="rounded-full p-1 text-[#737373] hover:text-[#262626] dark:hover:text-white cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -616,45 +1094,139 @@ export function ReelsDashboard({
 
             <form onSubmit={handleAddReel} className="space-y-3.5">
               <div>
-                <label className="block text-xs text-zinc-400 mb-1">Instagram Reel URL *</label>
+                <label className="block text-xs font-medium text-[#737373] dark:text-[#a8a8a8] mb-1">
+                  Instagram Reel URL *
+                </label>
                 <input
                   type="url"
                   required
                   value={newUrl}
                   onChange={(e) => setNewUrl(e.target.value)}
                   placeholder="https://www.instagram.com/reel/..."
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 focus:border-fuchsia-500 focus:outline-none"
+                  className="w-full rounded-lg border border-[#dbdbdb] dark:border-[#363636] bg-[#fafafa] dark:bg-[#121212] px-3 py-2 text-sm focus:outline-none focus:border-[#a8a8a8]"
                 />
               </div>
               <div>
-                <label className="block text-xs text-zinc-400 mb-1">Your Note (optional)</label>
+                <label className="block text-xs font-medium text-[#737373] dark:text-[#a8a8a8] mb-1">
+                  Your Note (optional)
+                </label>
                 <input
                   type="text"
                   value={newNote}
                   onChange={(e) => setNewNote(e.target.value)}
                   placeholder="e.g. pasta recipe for weekend"
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 focus:border-fuchsia-500 focus:outline-none"
+                  className="w-full rounded-lg border border-[#dbdbdb] dark:border-[#363636] bg-[#fafafa] dark:bg-[#121212] px-3 py-2 text-sm focus:outline-none focus:border-[#a8a8a8]"
                 />
               </div>
               <div>
-                <label className="block text-xs text-zinc-400 mb-1">Caption (optional)</label>
+                <label className="block text-xs font-medium text-[#737373] dark:text-[#a8a8a8] mb-1">
+                  Caption (optional)
+                </label>
                 <textarea
                   rows={2}
                   value={newCaption}
                   onChange={(e) => setNewCaption(e.target.value)}
                   placeholder="Paste caption or hashtags to help Gemini categorize..."
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 focus:border-fuchsia-500 focus:outline-none"
+                  className="w-full rounded-lg border border-[#dbdbdb] dark:border-[#363636] bg-[#fafafa] dark:bg-[#121212] px-3 py-2 text-sm focus:outline-none focus:border-[#a8a8a8]"
                 />
               </div>
 
-              {addError && <p className="text-xs text-rose-400">{addError}</p>}
+              {addError && <p className="text-xs text-[#ed4956]">{addError}</p>}
 
               <button
                 type="submit"
                 disabled={adding}
-                className="w-full rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-600 py-2.5 text-sm font-medium text-white hover:opacity-95 disabled:opacity-50 transition cursor-pointer"
+                className="w-full rounded-lg bg-[#0095f6] hover:bg-[#1877f2] py-2.5 text-sm font-semibold text-white disabled:opacity-50 transition cursor-pointer"
               >
-                {adding ? "Categorizing with Gemini..." : "Save & Categorize"}
+                {adding ? "Saving..." : "Save to Vault"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Manage Vaults Modal */}
+      {showVaultsModal && currentUser.is_admin && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
+          onClick={() => setShowVaultsModal(false)}
+        >
+          <div
+            className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-xl border border-[#dbdbdb] dark:border-[#262626] bg-white dark:bg-[#262626] p-5 pb-7 sm:pb-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sm:hidden flex justify-center pb-1">
+              <div className="h-1 w-10 rounded-full bg-[#dbdbdb] dark:bg-[#555555]" />
+            </div>
+
+            <div className="flex items-center justify-between pb-3 border-b border-[#dbdbdb] dark:border-[#363636]">
+              <div>
+                <h2 className="text-base font-semibold">Manage Vaults</h2>
+                <p className="text-xs text-[#737373] dark:text-[#a8a8a8]">
+                  Separate PIN (starts at 0000) &amp; private collections per tester.
+                </p>
+              </div>
+              <button
+                onClick={() => setShowVaultsModal(false)}
+                aria-label="Close"
+                className="rounded-full p-1 text-[#737373] hover:text-[#262626] dark:hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2 max-h-64 overflow-y-auto">
+              {adminUsers.map((u) => (
+                <div
+                  key={u.id}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-[#dbdbdb] dark:border-[#363636] bg-[#fafafa] dark:bg-[#121212] px-3.5 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold truncate">
+                      {u.display_name}{" "}
+                      {u.is_admin && (
+                        <span className="ml-1 text-[10px] rounded bg-[#0095f6]/15 text-[#0095f6] px-1.5 py-0.5 font-semibold">
+                          Admin
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-[11px] text-[#737373] dark:text-[#a8a8a8]">
+                      {u.ig_sender_id ? "Instagram linked" : `Pair code: ${u.pair_code || "—"}`} ·{" "}
+                      {u.must_change_pin ? "PIN: 0000 (pending)" : "Custom PIN set"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={vaultsBusy}
+                    onClick={() => handleResetVaultPin(u.id)}
+                    title="Reset PIN back to 0000"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#efefef] dark:bg-[#262626] px-2.5 py-1.5 text-xs font-semibold hover:opacity-80 disabled:opacity-40 cursor-pointer shrink-0"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Reset PIN</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <form
+              onSubmit={handleCreateVault}
+              className="flex items-center gap-2 pt-3 border-t border-[#dbdbdb] dark:border-[#363636]"
+            >
+              <input
+                type="text"
+                value={newVaultName}
+                onChange={(e) => setNewVaultName(e.target.value)}
+                placeholder="New tester vault name..."
+                maxLength={32}
+                className="flex-1 rounded-lg border border-[#dbdbdb] dark:border-[#363636] bg-[#fafafa] dark:bg-[#121212] px-3 py-2 text-sm focus:outline-none focus:border-[#a8a8a8]"
+              />
+              <button
+                type="submit"
+                disabled={vaultsBusy || !newVaultName.trim()}
+                className="rounded-lg bg-[#0095f6] hover:bg-[#1877f2] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40 cursor-pointer"
+              >
+                Add
               </button>
             </form>
           </div>

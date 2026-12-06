@@ -1,5 +1,7 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
+import { getUserById } from "./db";
+import type { UserRecord } from "./types";
 
 export const SESSION_COOKIE_NAME = "vestron_session";
 
@@ -14,34 +16,48 @@ function signPayload(payload: string): string {
     .digest("hex");
 }
 
-export function createSessionToken(): string {
-  const issuedAt = Date.now().toString();
-  const sig = signPayload(issuedAt);
-  return `${issuedAt}.${sig}`;
+export function createSessionToken(userId: number): string {
+  const payload = `${userId}.${Date.now()}`;
+  const sig = signPayload(payload);
+  return `${payload}.${sig}`;
 }
 
-export function verifySessionToken(token: string | undefined | null): boolean {
-  if (!token) return false;
+export function verifySessionToken(token: string | undefined | null): number | null {
+  if (!token) return null;
   const parts = token.split(".");
-  if (parts.length !== 2) return false;
+  if (parts.length !== 3) return null;
 
-  const [issuedAt, sig] = parts;
-  if (!issuedAt || !sig) return false;
+  const [userIdStr, issuedAt, sig] = parts;
+  if (!userIdStr || !issuedAt || !sig) return null;
 
-  const expected = signPayload(issuedAt);
+  const userId = Number(userIdStr);
+  if (!Number.isInteger(userId) || userId <= 0) return null;
+
+  const payload = `${userIdStr}.${issuedAt}`;
+  const expected = signPayload(payload);
   const sigBuf = Buffer.from(sig);
   const expectedBuf = Buffer.from(expected);
-  if (sigBuf.length !== expectedBuf.length) return false;
+  if (sigBuf.length !== expectedBuf.length) return null;
 
-  return crypto.timingSafeEqual(sigBuf, expectedBuf);
+  if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
+  return userId;
 }
 
-export async function isAuthenticated(): Promise<boolean> {
-  // If SITE_PIN is explicitly blank, allow open access in local dev
-  if (!process.env.SITE_PIN) {
-    return true;
-  }
+export async function getCurrentUser(): Promise<UserRecord | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  return verifySessionToken(token);
+  const userId = verifySessionToken(token);
+  if (!userId) return null;
+
+  try {
+    return await getUserById(userId);
+  } catch {
+    return null;
+  }
+}
+
+export async function requireActiveUser(): Promise<UserRecord | null> {
+  const user = await getCurrentUser();
+  if (!user || user.must_change_pin) return null;
+  return user;
 }
