@@ -11,6 +11,8 @@ interface MetaAttachment {
     url?: string;
     title?: string;
     reel_video_id?: string;
+    ig_post_media_id?: string;
+    id?: string;
   };
 }
 
@@ -69,29 +71,44 @@ async function processWebhookPayload(body: MetaWebhookBody): Promise<void> {
       const rawText = (msg.text || "").trim();
       const attachments = msg.attachments || [];
 
-      // Look for a shared Reel/post attachment first
-      const reelAttachment = attachments.find(
-        (att) =>
-          att.type === "ig_reel" ||
-          att.type === "share" ||
-          att.type === "video" ||
-          att.type === "image"
-      );
+      const supportedTypes = new Set([
+        "ig_reel",
+        "reel",
+        "ig_post",
+        "share",
+        "video",
+        "image",
+        "ig_story",
+        "story_mention",
+      ]);
+
+      // Look for any supported Instagram post/reel/media attachment (or any attachment with a URL/title)
+      const mediaAttachment =
+        attachments.find((att) => att.type && supportedTypes.has(att.type)) ||
+        attachments.find((att) => Boolean(att.payload?.url || att.payload?.title));
 
       const textUrl = extractUrlFromText(rawText);
-      const reelUrl = reelAttachment?.payload?.url || textUrl;
+      const mediaId =
+        mediaAttachment?.payload?.ig_post_media_id ||
+        mediaAttachment?.payload?.reel_video_id ||
+        mediaAttachment?.payload?.id;
+
+      const reelUrl =
+        mediaAttachment?.payload?.url ||
+        textUrl ||
+        (mediaId ? `https://www.instagram.com/` : null);
 
       if (!reelUrl) {
-        continue; // Ignore plain chat messages without a Reel or link
+        continue; // Ignore plain chat messages without a post, Reel, or link
       }
 
-      const caption = (reelAttachment?.payload?.title || "").trim();
+      const caption = (mediaAttachment?.payload?.title || "").trim();
       const userNote = textUrl ? rawText.replace(textUrl, "").trim() : rawText;
       const permalink =
         normalizeInstagramPermalink(reelUrl) ||
         (textUrl ? normalizeInstagramPermalink(textUrl) : null);
 
-      const thumbnailDataUrl = await fetchThumbnailDataUrl(reelAttachment?.payload?.url);
+      const thumbnailDataUrl = await fetchThumbnailDataUrl(mediaAttachment?.payload?.url);
       const existingCategories = (await listCategories()).map((c) => c.category);
 
       const aiResult = await categorizeReel({
