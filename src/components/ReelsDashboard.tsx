@@ -40,6 +40,8 @@ export function ReelsDashboard({
 
   const [selectedReel, setSelectedReel] = useState<ReelRecord | null>(null);
   const [showAddModal, setShowAddModal] = useState<boolean>(false);
+  const [recategorizing, setRecategorizing] = useState<boolean>(false);
+  const [customCategory, setCustomCategory] = useState<string>("");
 
   // Add Reel form state
   const [newUrl, setNewUrl] = useState("");
@@ -123,6 +125,32 @@ export function ReelsDashboard({
       setSelectedReel(data.reel);
       await refreshReels(activeCategory, search);
     }
+  }
+
+  async function handleRecategorize(id: number) {
+    setRecategorizing(true);
+    try {
+      const res = await fetch(`/api/reels/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ recategorize: true }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { reel: ReelRecord };
+        setSelectedReel(data.reel);
+        await refreshReels(activeCategory, search);
+      }
+    } finally {
+      setRecategorizing(false);
+    }
+  }
+
+  async function handleCustomCategorySubmit(e: FormEvent, id: number) {
+    e.preventDefault();
+    const trimmed = customCategory.trim();
+    if (!trimmed) return;
+    await handleUpdateCategory(id, trimmed);
+    setCustomCategory("");
   }
 
   async function handleDelete(id: number) {
@@ -399,13 +427,24 @@ export function ReelsDashboard({
                     </div>
                   )}
 
-                  <div>
-                    <label
-                      htmlFor="modal-category"
-                      className="block text-xs uppercase tracking-wider text-zinc-500 mb-1.5"
-                    >
-                      Change Category
-                    </label>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label
+                        htmlFor="modal-category"
+                        className="block text-xs uppercase tracking-wider text-zinc-500"
+                      >
+                        Category
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => handleRecategorize(selectedReel.id)}
+                        disabled={recategorizing}
+                        className="inline-flex items-center gap-1 text-xs text-fuchsia-400 hover:text-fuchsia-300 disabled:opacity-50 transition cursor-pointer"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        <span>{recategorizing ? "Categorizing..." : "Re-run AI"}</span>
+                      </button>
+                    </div>
                     <select
                       id="modal-category"
                       value={selectedReel.category}
@@ -418,6 +457,26 @@ export function ReelsDashboard({
                         </option>
                       ))}
                     </select>
+                    <form
+                      onSubmit={(e) => handleCustomCategorySubmit(e, selectedReel.id)}
+                      className="flex items-center gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={customCategory}
+                        onChange={(e) => setCustomCategory(e.target.value)}
+                        placeholder="Or type a custom category..."
+                        maxLength={32}
+                        className="flex-1 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-fuchsia-500 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!customCategory.trim()}
+                        className="rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-40 transition cursor-pointer"
+                      >
+                        Set
+                      </button>
+                    </form>
                   </div>
 
                   {selectedReel.tags?.length > 0 && (

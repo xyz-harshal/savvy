@@ -1,31 +1,52 @@
 import { GoogleGenAI } from "@google/genai";
 import { STARTER_CATEGORIES, type CategorizationResult } from "./types";
 
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+
 function parseDataUrl(dataUrl: string): { mimeType: string; data: string } | null {
   const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
   if (!match) return null;
   return { mimeType: match[1], data: match[2] };
 }
 
+function extractHashtags(text: string): string[] {
+  const matches = text.match(/#([A-Za-z0-9_]+)/g) || [];
+  return Array.from(
+    new Set(matches.map((tag) => tag.slice(1).toLowerCase()))
+  ).slice(0, 5);
+}
+
 function fallbackCategorize(caption: string, userNote: string): CategorizationResult {
   const text = `${caption} ${userNote}`.toLowerCase();
+  const hashtags = extractHashtags(`${caption} ${userNote}`);
+
   const rules: [string, RegExp][] = [
-    ["Coding", /\b(code|coding|react|next\.?js|typescript|javascript|python|ai|dev|api|git|css)\b/],
-    ["Design", /\b(design|ui|ux|figma|typography|branding|logo|aesthetic|css)\b/],
-    ["Cooking", /\b(recipe|cook|pasta|chicken|bake|food|kitchen|meal|protein|dinner)\b/],
-    ["Fitness", /\b(gym|workout|fitness|squat|cardio|lift|exercise|abs|running)\b/],
+    ["Anime", /\b(anime|manga|otaku|berserk|naruto|onepiece|jujutsu|myheroacademia|shonen|seinen)\b/],
+    ["Gaming", /\b(game|gaming|ps5|xbox|nintendo|valorant|minecraft|gta|esports|steam)\b/],
+    ["Movies & TV", /\b(movie|film|cinema|netflix|series|trailer|actor|show|kdrama)\b/],
+    ["Coding", /\b(code|coding|react|next\.?js|typescript|javascript|python|dev|api|git|css|programming)\b/],
+    ["Tech & AI", /\b(tech|ai|chatgpt|gemini|gadget|iphone|android|laptop|software|robot)\b/],
+    ["Design", /\b(design|ui|ux|figma|typography|branding|logo|aesthetic)\b/],
+    ["Photography", /\b(photo|photography|camera|lens|lightroom|preset|cinematography)\b/],
+    ["Cooking", /\b(recipe|cook|cooking|pasta|chicken|bake|food|kitchen|meal|protein|dinner)\b/],
+    ["Fitness", /\b(gym|workout|fitness|squat|cardio|lift|exercise|abs|running|calisthenics)\b/],
+    ["Fashion", /\b(outfit|fashion|style|streetwear|sneakers|fitcheck|ootd|skincare)\b/],
     ["Travel", /\b(travel|trip|flight|hotel|beach|city|vacation|itinerary|explore)\b/],
     ["Finance", /\b(money|invest|stock|crypto|budget|tax|finance|saving|wealth)\b/],
+    ["Productivity", /\b(productivity|notion|habit|routine|focus|time management|desk setup)\b/],
     ["Comedy", /\b(funny|meme|joke|comedy|lol|lmao|skit|prank)\b/],
     ["Learning", /\b(learn|tip|tutorial|guide|how to|study|book|science|history)\b/],
     ["Music", /\b(music|song|guitar|piano|beat|playlist|concert|producer)\b/],
+    ["Art", /\b(art|drawing|sketch|paint|illustration|digital art|3d)\b/],
+    ["Sports", /\b(football|soccer|basketball|nba|cricket|f1|ufc|tennis|athlete)\b/],
+    ["Cars & Bikes", /\b(car|cars|supercar|motorcycle|bike|drift|engine|jdm)\b/],
   ];
 
   for (const [category, pattern] of rules) {
     if (pattern.test(text)) {
       return {
         category,
-        tags: [category.toLowerCase()],
+        tags: hashtags.length > 0 ? hashtags : [category.toLowerCase()],
         summary: (userNote || caption || "Saved Instagram Reel").slice(0, 140),
       };
     }
@@ -33,7 +54,7 @@ function fallbackCategorize(caption: string, userNote: string): CategorizationRe
 
   return {
     category: "Other",
-    tags: ["reel"],
+    tags: hashtags.length > 0 ? hashtags : ["reel"],
     summary: (userNote || caption || "Saved Instagram Reel").slice(0, 140),
   };
 }
@@ -43,6 +64,7 @@ export async function categorizeReel(input: {
   userNote?: string;
   reelUrl?: string;
   thumbnailDataUrl?: string | null;
+  existingCategories?: string[];
 }): Promise<CategorizationResult> {
   const caption = (input.caption || "").trim();
   const userNote = (input.userNote || "").trim();
@@ -52,14 +74,24 @@ export async function categorizeReel(input: {
     return fallbackCategorize(caption, userNote);
   }
 
+  const knownCategories = Array.from(
+    new Set([
+      ...(input.existingCategories || []).filter((c) => c && c !== "Other"),
+      ...STARTER_CATEGORIES.filter((c) => c !== "Other"),
+    ])
+  );
+
   try {
     const ai = new GoogleGenAI({ apiKey });
+    const model = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
 
     const prompt = [
-      "You organize saved Instagram Reels into a clean personal library.",
-      `Preferred starter categories: ${STARTER_CATEGORIES.join(", ")}.`,
-      "Pick the single best matching category from that list. Only create a new concise 1-2 word Title-Case category if none of the starter categories fit well.",
+      "You organize saved Instagram Reels into a clean, smart personal library.",
+      `Existing categories in the user's library: ${knownCategories.join(", ")}.`,
+      "Pick the single best matching category from that list, OR invent a new concise 1-2 word Title-Case category (like 'Anime', 'Skincare', 'Pets', 'DIY', 'History') whenever a more specific category fits better.",
+      "Avoid using 'Other' unless there is genuinely zero clue about the topic.",
       "If the user provided a personal note, prioritize its intent.",
+      "Generate 2-5 concise lowercase tags (without #) and write a helpful 1-sentence summary (do NOT just copy raw hashtags verbatim).",
       "Return ONLY valid JSON with this exact shape:",
       '{"category": "string", "tags": ["tag1", "tag2"], "summary": "1 short sentence"}',
       "",
@@ -80,7 +112,7 @@ export async function categorizeReel(input: {
     }
 
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model,
       contents: [{ role: "user", parts }],
       config: {
         responseMimeType: "application/json",

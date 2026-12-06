@@ -53,10 +53,12 @@ export async function POST(req: NextRequest) {
   const userNote = (body.userNote || "").trim();
 
   try {
+    const existingCategories = (await listCategories()).map((c) => c.category);
     const aiResult = await categorizeReel({
       caption,
       userNote,
       reelUrl: permalink || rawUrl,
+      existingCategories,
     });
 
     const reel = await insertReel({

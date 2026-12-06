@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
-import { insertReel } from "@/lib/db";
+import { insertReel, listCategories } from "@/lib/db";
 import { categorizeReel } from "@/lib/gemini";
 import { fetchThumbnailDataUrl, normalizeInstagramPermalink } from "@/lib/media";
 
@@ -92,12 +92,14 @@ async function processWebhookPayload(body: MetaWebhookBody): Promise<void> {
         (textUrl ? normalizeInstagramPermalink(textUrl) : null);
 
       const thumbnailDataUrl = await fetchThumbnailDataUrl(reelAttachment?.payload?.url);
+      const existingCategories = (await listCategories()).map((c) => c.category);
 
       const aiResult = await categorizeReel({
         caption,
         userNote,
         reelUrl: permalink || reelUrl,
         thumbnailDataUrl,
+        existingCategories,
       });
 
       await insertReel({

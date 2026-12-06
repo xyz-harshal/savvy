@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
-import { deleteReel, updateReelCategory } from "@/lib/db";
+import {
+  deleteReel,
+  getReelById,
+  listCategories,
+  updateReelCategorization,
+  updateReelCategory,
+} from "@/lib/db";
+import { categorizeReel } from "@/lib/gemini";
 
 export async function PATCH(
   req: NextRequest,
@@ -16,11 +23,30 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
   }
 
-  let body: { category?: string };
+  let body: { category?: string; recategorize?: boolean };
   try {
-    body = (await req.json()) as { category?: string };
+    body = (await req.json()) as { category?: string; recategorize?: boolean };
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  if (body.recategorize) {
+    const existing = await getReelById(numericId);
+    if (!existing) {
+      return NextResponse.json({ error: "Reel not found" }, { status: 404 });
+    }
+
+    const categories = await listCategories();
+    const aiResult = await categorizeReel({
+      caption: existing.caption,
+      userNote: existing.user_note,
+      reelUrl: existing.permalink || existing.reel_url,
+      thumbnailDataUrl: existing.thumbnail_data_url,
+      existingCategories: categories.map((c) => c.category),
+    });
+
+    const updated = await updateReelCategorization(numericId, aiResult);
+    return NextResponse.json({ reel: updated });
   }
 
   const category = (body.category || "").trim();

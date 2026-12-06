@@ -177,12 +177,40 @@ export async function listCategories(): Promise<{ category: string; count: numbe
   return rows as { category: string; count: number }[];
 }
 
+export async function getReelById(id: number): Promise<ReelRecord | null> {
+  await ensureSchema();
+  const sql = getSql();
+  const rows = await sql`
+    SELECT * FROM reels
+    WHERE id = ${id}
+    LIMIT 1
+  `;
+  return (rows[0] as ReelRecord) ?? null;
+}
+
 export async function updateReelCategory(id: number, category: string): Promise<ReelRecord | null> {
   await ensureSchema();
   const sql = getSql();
   const rows = await sql`
     UPDATE reels
     SET category = ${category}
+    WHERE id = ${id}
+    RETURNING *
+  `;
+  return (rows[0] as ReelRecord) ?? null;
+}
+
+export async function updateReelCategorization(
+  id: number,
+  input: { category: string; tags: string[]; summary: string }
+): Promise<ReelRecord | null> {
+  await ensureSchema();
+  const sql = getSql();
+  const rows = await sql`
+    UPDATE reels
+    SET category = ${input.category},
+        tags = ${input.tags},
+        summary = ${input.summary}
     WHERE id = ${id}
     RETURNING *
   `;
