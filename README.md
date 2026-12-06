@@ -1,36 +1,50 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Vestron Reels — AI Instagram Reels Vault
 
-## Getting Started
+A lightweight personal web app that receives Instagram Reels you DM to your secondary Instagram Professional account, categorizes them automatically with **Gemini 2.5 Flash** (using caption, your note, and thumbnail), stores them in **Neon Postgres**, and lets you browse, search, and watch previews from anywhere.
 
-First, run the development server:
+## Stack
+- **Next.js** (App Router + API Routes on Vercel)
+- **Neon** (`@neondatabase/serverless` Postgres)
+- **Google Gemini API** (`@google/genai` with `gemini-2.5-flash`)
+- **Meta Instagram Messaging Webhook** (`/api/webhook`)
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+---
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## 1. Local Setup
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. Copy `.env.example` to `.env.local`:
+   ```bash
+   cp .env.example .env.local
+   ```
+2. Fill in your keys in `.env.local`:
+   - `DATABASE_URL`: Create a free Postgres project at [console.neon.tech](https://console.neon.tech) and copy the connection string. (The `reels` table is created automatically on first request, or you can run `db/schema.sql` manually.)
+   - `GEMINI_API_KEY`: Create a free API key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+   - `SITE_PIN`: Choose a PIN/password for your personal dashboard.
+   - `SESSION_SECRET`: Any random 32+ character string.
+   - `META_VERIFY_TOKEN`: Any secret string you'll paste into Meta's Webhook setup.
+   - `META_APP_SECRET`: From Meta Developer Dashboard → App Settings → Basic.
+3. Run locally:
+   ```bash
+   npm run dev
+   ```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+---
 
-## Learn More
+## 2. Deploy to Vercel
 
-To learn more about Next.js, take a look at the following resources:
+1. Push this repo to GitHub and import it in [vercel.com](https://vercel.com).
+2. Add all environment variables from `.env.local` in **Vercel → Project Settings → Environment Variables**.
+3. Deploy and note your live HTTPS URL (e.g. `https://your-app.vercel.app`).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+---
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## 3. Connect Your Instagram Bot (Meta Developer Dashboard)
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Switch your secondary Instagram account to a **Professional account** (Creator or Business) and enable **Allow access to messages** in Instagram **Settings → Messages and story replies → Message controls**.
+2. Go to [developers.facebook.com](https://developers.facebook.com), create an App, and add the **Instagram** product (**Instagram API with Instagram Login**).
+3. Keep the app in **Development Mode**, add your bot account (and your personal account) under **App Roles → Testers**, and complete the OAuth login / token generation for your bot account.
+4. Under **Instagram → Webhooks**:
+   - **Callback URL:** `https://your-app.vercel.app/api/webhook`
+   - **Verify Token:** The exact `META_VERIFY_TOKEN` you set in Vercel
+   - Click **Verify and Save**, then subscribe to **`messages`**.
+5. DM any Reel from your personal Instagram account to your bot account—it will appear in your Vestron dashboard within seconds!
