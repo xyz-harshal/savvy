@@ -1,7 +1,13 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
-import { insertReel, listCategories } from "@/lib/db";
+import {
+  getLatestRecentReelBySender,
+  getReelByIgMessageId,
+  insertReel,
+  listCategories,
+  updateReelCategorization,
+} from "@/lib/db";
 import { categorizeReel } from "@/lib/gemini";
 import { fetchBestThumbnailDataUrl, normalizeInstagramPermalink } from "@/lib/media";
 
@@ -24,6 +30,7 @@ interface MetaMessagingEvent {
     mid?: string;
     text?: string;
     is_echo?: boolean;
+    reply_to?: { mid?: string };
     attachments?: MetaAttachment[];
   };
 }
@@ -99,7 +106,34 @@ async function processWebhookPayload(body: MetaWebhookBody): Promise<void> {
         (mediaId ? `https://www.instagram.com/` : null);
 
       if (!reelUrl) {
-        continue; // Ignore plain chat messages without a post, Reel, or link
+        // Instagram often sends a Reel's "Write a message..." note as a separate text DM
+        // right after the attachment, or the user may swipe-reply to an earlier Reel DM.
+        if (rawText && senderId) {
+          const replyMid = msg.reply_to?.mid;
+          const targetReel = replyMid
+            ? await getReelByIgMessageId(replyMid)
+            : await getLatestRecentReelBySender(senderId, 120);
+
+          if (targetReel) {
+            const combinedNote =
+              targetReel.user_note && !replyMid
+                ? `${targetReel.user_note} — ${rawText}`
+                : rawText;
+            const existingCategories = (await listCategories()).map((c) => c.category);
+            const aiResult = await categorizeReel({
+              caption: targetReel.caption,
+              userNote: combinedNote,
+              reelUrl: targetReel.permalink || targetReel.reel_url,
+              thumbnailDataUrl: targetReel.thumbnail_data_url,
+              existingCategories,
+            });
+            await updateReelCategorization(targetReel.id, {
+              ...aiResult,
+              userNote: combinedNote,
+            });
+          }
+        }
+        continue;
       }
 
       const caption = (mediaAttachment?.payload?.title || "").trim();

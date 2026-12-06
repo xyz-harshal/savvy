@@ -188,6 +188,33 @@ export async function getReelById(id: number): Promise<ReelRecord | null> {
   return (rows[0] as ReelRecord) ?? null;
 }
 
+export async function getReelByIgMessageId(igMessageId: string): Promise<ReelRecord | null> {
+  await ensureSchema();
+  const sql = getSql();
+  const rows = await sql`
+    SELECT * FROM reels
+    WHERE ig_message_id = ${igMessageId}
+    LIMIT 1
+  `;
+  return (rows[0] as ReelRecord) ?? null;
+}
+
+export async function getLatestRecentReelBySender(
+  senderId: string,
+  windowSeconds = 120
+): Promise<ReelRecord | null> {
+  await ensureSchema();
+  const sql = getSql();
+  const rows = await sql`
+    SELECT * FROM reels
+    WHERE sender_id = ${senderId}
+      AND created_at >= NOW() - (${windowSeconds} * INTERVAL '1 second')
+    ORDER BY created_at DESC
+    LIMIT 1
+  `;
+  return (rows[0] as ReelRecord) ?? null;
+}
+
 export async function updateReelCategory(id: number, category: string): Promise<ReelRecord | null> {
   await ensureSchema();
   const sql = getSql();
@@ -202,7 +229,13 @@ export async function updateReelCategory(id: number, category: string): Promise<
 
 export async function updateReelCategorization(
   id: number,
-  input: { category: string; tags: string[]; summary: string; thumbnailDataUrl?: string | null }
+  input: {
+    category: string;
+    tags: string[];
+    summary: string;
+    thumbnailDataUrl?: string | null;
+    userNote?: string;
+  }
 ): Promise<ReelRecord | null> {
   await ensureSchema();
   const sql = getSql();
@@ -211,6 +244,7 @@ export async function updateReelCategorization(
     SET category = ${input.category},
         tags = ${input.tags},
         summary = ${input.summary},
+        user_note = COALESCE(${input.userNote ?? null}, user_note),
         thumbnail_data_url = COALESCE(${input.thumbnailDataUrl ?? null}, thumbnail_data_url)
     WHERE id = ${id}
     RETURNING *
